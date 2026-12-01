@@ -21,20 +21,24 @@ describe('Admin Analytics, User Management & Master Data', () => {
     });
     adminToken = JSON.parse(adminLogin.body).data.token;
 
-    // Login User
-    const userLogin = await app.inject({
+    // Create isolated test user for block/unblock testing
+    await User.deleteMany({ email: 'block_test_user@test.com' });
+    const regRes = await app.inject({
       method: 'POST',
-      url: '/api/v1/auth/login',
-      payload: { email: 'user@realestate.com', password: 'User@123456' },
+      url: '/api/v1/auth/register',
+      payload: {
+        name: 'Block Test User',
+        email: 'block_test_user@test.com',
+        password: 'User@123456',
+      },
     });
-    const userBody = JSON.parse(userLogin.body);
+    const userBody = JSON.parse(regRes.body);
     userToken = userBody.data.token;
     regularUserId = userBody.data.user.id;
   });
 
   afterAll(async () => {
-    // Unblock test user if blocked
-    await User.findByIdAndUpdate(regularUserId, { isBlocked: false });
+    await User.deleteMany({ email: 'block_test_user@test.com' });
     await app.close();
   });
 

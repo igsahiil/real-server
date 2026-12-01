@@ -99,22 +99,31 @@ export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
     '/api/v1/admin/users/:id/block',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
-      const user = await User.findById(request.params.id);
-      if (!user) {
+      const existing = await User.findById(request.params.id).select('role').lean();
+      if (!existing) {
         return reply.status(404).send({
           error: { code: 'NOT_FOUND', message: 'User not found', requestId: request.id },
         });
       }
 
       // Safeguard: Do not block fellow admins
-      if (user.role === 'admin' && request.body.isBlocked) {
+      if (existing.role === 'admin' && request.body.isBlocked) {
         return reply.status(403).send({
           error: { code: 'FORBIDDEN', message: 'Platform Administrator accounts cannot be blocked', requestId: request.id },
         });
       }
 
-      user.isBlocked = request.body.isBlocked;
-      await user.save();
+      const user = await User.findByIdAndUpdate(
+        request.params.id,
+        { isBlocked: request.body.isBlocked },
+        { new: true }
+      ).select('_id isBlocked').lean();
+
+      if (!user) {
+        return reply.status(404).send({
+          error: { code: 'NOT_FOUND', message: 'User not found', requestId: request.id },
+        });
+      }
 
       await AuditLog.create({
         actorId: request.user.id,
