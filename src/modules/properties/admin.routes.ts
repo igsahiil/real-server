@@ -1,10 +1,11 @@
 import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
+import { AuditLog } from '../../models/AuditLog.js';
 import { VerifyPropertyBodySchema, VerifyPropertyBody } from './schemas.js';
 
 export const adminPropertyRoutes: FastifyPluginAsync = async (fastify) => {
-  // GET /api/v1/admin/properties (view moderation queue)
-  fastify.get<{ Querystring: { status?: string } }>(
+  // GET /api/v1/admin/properties (view moderation queue with pagination)
+  fastify.get<{ Querystring: { status?: string; page?: string; limit?: string } }>(
     '/api/v1/admin/properties',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
@@ -13,11 +14,24 @@ export const adminPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         filter.status = request.query.status;
       }
 
-      const properties = await Property.find(filter)
-        .populate('agentId', 'name email phone avatar')
-        .sort({ createdAt: -1 });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
 
-      return reply.send({ data: properties });
+      const [properties, total] = await Promise.all([
+        Property.find(filter)
+          .populate('agentId', 'name email phone avatar')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Property.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: properties,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
   );
 
@@ -59,6 +73,16 @@ export const adminPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       property.approvedAt = status === 'approved' ? new Date() : undefined;
 
       await property.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: status === 'approved' ? 'PROPERTY_APPROVED' : 'PROPERTY_REJECTED',
+        targetType: 'Property',
+        targetId: property._id,
+        metadata: { rejectionReason },
+        ip: request.ip,
+      });
 
       return reply.send({ data: property });
     }

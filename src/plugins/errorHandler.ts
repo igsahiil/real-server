@@ -19,6 +19,18 @@ const errorHandlerPluginAsync: FastifyPluginAsync = async (fastify) => {
       return;
     }
 
+    // Handle Mongoose CastError (invalid ObjectId)
+    if (error.name === 'CastError') {
+      reply.status(400).send({
+        error: {
+          code: 'INVALID_ID',
+          message: 'Invalid identifier format',
+          requestId,
+        },
+      });
+      return;
+    }
+
     // Handle JWT errors
     if (error.code === 'FST_JWT_NO_AUTHORIZATION_IN_HEADER' || error.code === 'FST_JWT_AUTHORIZATION_TOKEN_EXPIRED') {
       reply.status(401).send({

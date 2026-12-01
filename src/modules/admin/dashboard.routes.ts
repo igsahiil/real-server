@@ -4,32 +4,43 @@ import { AgentProfile } from '../../models/AgentProfile.js';
 import { Property } from '../../models/Property.js';
 import { Inquiry } from '../../models/Inquiry.js';
 import { MasterData } from '../../models/MasterData.js';
+import { AuditLog } from '../../models/AuditLog.js';
+import { escapeRegex } from '../../utils/regex.js';
 
 export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
-  // GET /api/v1/admin/stats (Platform KPI Analytics)
+  // GET /api/v1/admin/stats (Platform KPI Analytics via consolidated aggregations)
   fastify.get(
     '/api/v1/admin/stats',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
-      const [
-        totalUsers,
-        totalAgents,
-        pendingAgents,
-        totalProperties,
-        approvedProperties,
-        pendingProperties,
-        totalInquiries,
-        recentProperties,
-      ] = await Promise.all([
-        User.countDocuments({ role: 'user' }),
-        User.countDocuments({ role: 'agent' }),
-        AgentProfile.countDocuments({ verificationStatus: 'pending' }),
-        Property.countDocuments(),
-        Property.countDocuments({ status: 'approved' }),
-        Property.countDocuments({ status: 'pending' }),
-        Inquiry.countDocuments(),
-        Property.find().sort({ createdAt: -1 }).limit(5).select('title price status location createdAt'),
-      ]);
+      const [userCounts, propertyCounts, pendingAgents, totalInquiries, recentProperties] =
+        await Promise.all([
+          User.aggregate([
+            { $match: { role: { $in: ['user', 'agent'] } } },
+            { $group: { _id: '$role', count: { $sum: 1 } } },
+          ]),
+          Property.aggregate([
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                approved: { $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] } },
+                pending: { $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] } },
+              },
+            },
+          ]),
+          AgentProfile.countDocuments({ verificationStatus: 'pending' }),
+          Inquiry.countDocuments(),
+          Property.find()
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .select('title price status location createdAt')
+            .lean(),
+        ]);
+
+      const totalUsers = userCounts.find((u) => u._id === 'user')?.count || 0;
+      const totalAgents = userCounts.find((u) => u._id === 'agent')?.count || 0;
+      const propStats = propertyCounts[0] || { total: 0, approved: 0, pending: 0 };
 
       return reply.send({
         data: {
@@ -37,9 +48,9 @@ export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
             totalUsers,
             totalAgents,
             pendingAgents,
-            totalProperties,
-            approvedProperties,
-            pendingProperties,
+            totalProperties: propStats.total,
+            approvedProperties: propStats.approved,
+            pendingProperties: propStats.pending,
             totalInquiries,
           },
           recentProperties,
@@ -48,8 +59,8 @@ export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
     }
   );
 
-  // GET /api/v1/admin/users (Manage users and agents)
-  fastify.get<{ Querystring: { role?: string; search?: string } }>(
+  // GET /api/v1/admin/users (Manage users and agents with pagination & safe regex)
+  fastify.get<{ Querystring: { role?: string; search?: string; page?: string; limit?: string } }>(
     '/api/v1/admin/users',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
@@ -57,18 +68,29 @@ export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
       if (request.query.role && request.query.role !== 'all') {
         filter.role = request.query.role;
       }
-      if (request.query.search) {
-        filter.$or = [
-          { name: new RegExp(request.query.search, 'i') },
-          { email: new RegExp(request.query.search, 'i') },
-        ];
+      if (request.query.search && request.query.search.trim()) {
+        const safePattern = new RegExp(escapeRegex(request.query.search.trim()), 'i');
+        filter.$or = [{ name: safePattern }, { email: safePattern }];
       }
 
-      const users = await User.find(filter)
-        .select('-passwordHash')
-        .sort({ createdAt: -1 });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
 
-      return reply.send({ data: users });
+      const [users, total] = await Promise.all([
+        User.find(filter)
+          .select('-passwordHash')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        User.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: users,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
   );
 
@@ -93,6 +115,15 @@ export const adminDashboardRoutes: FastifyPluginAsync = async (fastify) => {
 
       user.isBlocked = request.body.isBlocked;
       await user.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: user.isBlocked ? 'USER_BLOCKED' : 'USER_UNBLOCKED',
+        targetType: 'User',
+        targetId: user._id,
+        ip: request.ip,
+      });
 
       return reply.send({ data: { id: user._id, isBlocked: user.isBlocked } });
     }

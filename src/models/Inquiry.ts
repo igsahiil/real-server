@@ -40,4 +40,7 @@ const InquirySchema = new Schema<IInquiry>(
   }
 );
 
+InquirySchema.index({ agentId: 1, status: 1, createdAt: -1 });
+InquirySchema.index({ userId: 1, createdAt: -1 });
+
 export const Inquiry = mongoose.model<IInquiry>('Inquiry', InquirySchema);

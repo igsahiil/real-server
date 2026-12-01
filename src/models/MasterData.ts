@@ -28,5 +28,6 @@ const MasterDataSchema = new Schema<IMasterData>(
 );
 
 MasterDataSchema.index({ type: 1, name: 1 }, { unique: true });
+MasterDataSchema.index({ type: 1, isActive: 1, order: 1 });
 
 export const MasterData = mongoose.model<IMasterData>('MasterData', MasterDataSchema);

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { Property, IProperty } from '../../models/Property.js';
+import { AuditLog } from '../../models/AuditLog.js';
 import { generatePropertySlug } from '../../utils/slug.js';
 import {
   CreatePropertyBodySchema,
@@ -70,8 +71,8 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
     }
   );
 
-  // GET /api/v1/agent/properties (fetch own properties with filter)
-  fastify.get<{ Querystring: { status?: string } }>(
+  // GET /api/v1/agent/properties (fetch own properties with filter & pagination)
+  fastify.get<{ Querystring: { status?: string; page?: string; limit?: string } }>(
     '/api/v1/agent/properties',
     { preHandler: [fastify.authenticate, fastify.requireVerifiedAgent] },
     async (request, reply) => {
@@ -80,8 +81,43 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         filter.status = request.query.status;
       }
 
-      const properties = await Property.find(filter).sort({ createdAt: -1 });
-      return reply.send({ data: properties });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
+
+      const [properties, total] = await Promise.all([
+        Property.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+        Property.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: properties,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
+    }
+  );
+
+  // GET /api/v1/agent/properties/:id (fetch single own property for editing)
+  fastify.get<{ Params: { id: string } }>(
+    '/api/v1/agent/properties/:id',
+    { preHandler: [fastify.authenticate, fastify.requireVerifiedAgent] },
+    async (request, reply) => {
+      const property = await Property.findOne({
+        _id: request.params.id,
+        agentId: request.user.id,
+      }).lean();
+
+      if (!property) {
+        return reply.status(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Property listing not found or not owned by you',
+            requestId: request.id,
+          },
+        });
+      }
+
+      return reply.send({ data: property });
     }
   );
 
@@ -227,6 +263,16 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       property.isShareTokenActive = true;
       await property.save();
 
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: 'SHARE_TOKEN_GENERATED',
+        targetType: 'Property',
+        targetId: property._id,
+        metadata: { expiresInDays },
+        ip: request.ip,
+      });
+
       return reply.send({
         data: {
           shareToken: token,
@@ -262,6 +308,15 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       property.shareToken = undefined;
       property.shareTokenExpiresAt = undefined;
       await property.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: 'SHARE_TOKEN_REVOKED',
+        targetType: 'Property',
+        targetId: property._id,
+        ip: request.ip,
+      });
 
       return reply.send({
         data: {

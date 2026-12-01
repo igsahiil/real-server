@@ -47,7 +47,8 @@ export const favoriteRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const favorites = await Favorite.find({ userId: request.user.id })
         .populate('propertyId')
-        .sort({ createdAt: -1 });
+        .sort({ createdAt: -1 })
+        .lean();
 
       const properties = favorites.map((f) => f.propertyId).filter(Boolean);
 
@@ -63,7 +64,9 @@ export const favoriteRoutes: FastifyPluginAsync = async (fastify) => {
       const fav = await Favorite.findOne({
         userId: request.user.id,
         propertyId: request.params.propertyId,
-      });
+      })
+        .select('_id')
+        .lean();
 
       return reply.send({ data: { isFavorited: !!fav } });
     }

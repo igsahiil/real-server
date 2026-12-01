@@ -1,24 +1,38 @@
 import { FastifyPluginAsync } from 'fastify';
 import { AgentProfile } from '../../models/AgentProfile.js';
+import { AuditLog } from '../../models/AuditLog.js';
 import { VerifyAgentBodySchema, VerifyAgentBody } from '../auth/schemas.js';
 
 export const adminAgentRoutes: FastifyPluginAsync = async (fastify) => {
-  // GET /api/v1/admin/agents (filter by status)
-  fastify.get<{ Querystring: { status?: string } }>(
+  // GET /api/v1/admin/agents (filter by status with pagination)
+  fastify.get<{ Querystring: { status?: string; page?: string; limit?: string } }>(
     '/api/v1/admin/agents',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
       const filter: Record<string, any> = {};
-      if (request.query.status) {
+      if (request.query.status && request.query.status !== 'all') {
         filter.verificationStatus = request.query.status;
       }
 
-      const agents = await AgentProfile.find(filter)
-        .populate('userId', 'name email phone avatar createdAt')
-        .populate('verifiedBy', 'name email')
-        .sort({ createdAt: -1 });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
 
-      return reply.send({ data: agents });
+      const [agents, total] = await Promise.all([
+        AgentProfile.find(filter)
+          .populate('userId', 'name email phone avatar createdAt')
+          .populate('verifiedBy', 'name email')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        AgentProfile.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: agents,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
   );
 
@@ -59,6 +73,16 @@ export const adminAgentRoutes: FastifyPluginAsync = async (fastify) => {
       agent.verifiedBy = request.user.id as any;
       agent.verifiedAt = new Date();
       await agent.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: 'AGENT_VERIFIED',
+        targetType: 'AgentProfile',
+        targetId: agent._id,
+        metadata: { status, rejectionReason },
+        ip: request.ip,
+      });
 
       return reply.send({
         data: {

@@ -1,6 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
 import { AgentProfile } from '../../models/AgentProfile.js';
+import { escapeRegex } from '../../utils/regex.js';
 
 interface PublicPropertyQuery {
   page?: string;
@@ -20,6 +21,7 @@ interface PublicPropertyQuery {
   lng?: string;
   radiusKm?: string;
   sort?: 'newest' | 'price_asc' | 'price_desc' | 'views';
+  view?: 'map' | 'full';
 }
 
 export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
@@ -41,10 +43,12 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       if (q.listingType) filter.listingType = q.listingType;
       if (q.category) filter.category = q.category;
       if (q.propertyType) filter.propertyType = q.propertyType;
-      if (q.city) filter['location.city'] = new RegExp(`^${q.city.trim()}$`, 'i');
+      if (q.city) filter['location.city'] = new RegExp(`^${escapeRegex(q.city.trim())}$`, 'i');
       if (q.locality) {
-        const localities = q.locality.split(',').map((l) => l.trim());
-        filter['location.locality'] = { $in: localities.map((l) => new RegExp(l, 'i')) };
+        const localities = q.locality.split(',').map((l) => l.trim()).filter(Boolean);
+        filter['location.locality'] = {
+          $in: localities.map((l) => new RegExp(escapeRegex(l), 'i')),
+        };
       }
 
       if (q.minPrice || q.maxPrice) {
@@ -76,20 +80,31 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Geospatial radius search (if coordinates provided)
+      // Note: MongoDB countDocuments() does NOT support $nearSphere, so we use $geoWithin/$centerSphere for countFilter
+      const countFilter: Record<string, any> = { ...filter };
       if (q.lat && q.lng) {
         const lat = parseFloat(q.lat);
         const lng = parseFloat(q.lng);
-        const radiusMeters = parseFloat(q.radiusKm || '10') * 1000;
+        const radiusKm = Math.max(0.1, parseFloat(q.radiusKm || '10'));
+        const radiusMeters = radiusKm * 1000;
 
-        filter['location.geo'] = {
-          $nearSphere: {
-            $geometry: {
-              type: 'Point',
-              coordinates: [lng, lat],
+        if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+          filter['location.geo'] = {
+            $nearSphere: {
+              $geometry: {
+                type: 'Point',
+                coordinates: [lng, lat],
+              },
+              $maxDistance: radiusMeters,
             },
-            $maxDistance: radiusMeters,
-          },
-        };
+          };
+
+          countFilter['location.geo'] = {
+            $geoWithin: {
+              $centerSphere: [[lng, lat], radiusKm / 6378.1],
+            },
+          };
+        }
       }
 
       // Sorting
@@ -98,14 +113,25 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       else if (q.sort === 'price_desc') sortOptions = { price: -1 };
       else if (q.sort === 'views') sortOptions = { views: -1 };
 
-      // Execute query and total count
+      // Lightweight projection when rendering map markers
+      const isMapView = q.view === 'map';
+      const findQuery = Property.find(filter)
+        .sort(filter['location.geo'] ? undefined : sortOptions) // $nearSphere does not support sort
+        .skip(skip)
+        .limit(limit);
+
+      if (isMapView) {
+        findQuery.select(
+          'title slug price listingType category propertyType location.city location.locality location.geo images features details.bedrooms details.bathrooms details.carpetArea'
+        );
+      } else {
+        findQuery.populate('agentId', 'name email phone avatar');
+      }
+
+      // Execute query and total count in parallel
       const [properties, total] = await Promise.all([
-        Property.find(filter)
-          .populate('agentId', 'name email phone avatar')
-          .sort(filter['location.geo'] ? undefined : sortOptions) // $nearSphere does not support sort
-          .skip(skip)
-          .limit(limit),
-        Property.countDocuments(filter),
+        findQuery.lean(),
+        Property.countDocuments(countFilter),
       ]);
 
       return reply.send({
@@ -129,7 +155,8 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
     })
       .populate('agentId', 'name email phone avatar')
       .limit(6)
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     return reply.send({ data: featured });
   });
@@ -143,7 +170,9 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         { shareToken: token, isShareTokenActive: true },
         { $inc: { views: 1 } },
         { new: true }
-      ).populate('agentId', 'name email phone avatar');
+      )
+        .populate('agentId', 'name email phone avatar')
+        .lean();
 
       if (!property) {
         return reply.status(404).send({
@@ -166,19 +195,27 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      // Fetch agent profile
-      const agentProfile = await AgentProfile.findOne({ userId: property.agentId });
+      const agentUserId =
+        typeof property.agentId === 'object' && property.agentId !== null
+          ? (property.agentId as any)._id
+          : property.agentId;
 
-      // Fetch related public listings
-      const related = await Property.find({
-        _id: { $ne: property._id },
-        status: 'approved',
-        visibility: { $ne: 'private' },
-        category: property.category,
-        'location.city': property.location.city,
-      })
-        .limit(3)
-        .select('title slug price listingType category propertyType location images details');
+      // Parallelize agent profile and related listings fetch
+      const [agentProfile, related] = await Promise.all([
+        AgentProfile.findOne({ userId: agentUserId })
+          .select('agencyName licenseNo bio verificationStatus')
+          .lean(),
+        Property.find({
+          _id: { $ne: property._id },
+          status: 'approved',
+          visibility: { $ne: 'private' },
+          category: property.category,
+          'location.city': property.location.city,
+        })
+          .limit(3)
+          .select('title slug price listingType category propertyType location images details')
+          .lean(),
+      ]);
 
       return reply.send({
         data: {
@@ -210,7 +247,9 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         { slug, status: 'approved', visibility: { $ne: 'private' } },
         { $inc: { views: 1 } },
         { new: true }
-      ).populate('agentId', 'name email phone avatar');
+      )
+        .populate('agentId', 'name email phone avatar')
+        .lean();
 
       // 2. If not found as public, check if accessible via valid shareToken
       if (!property && shareToken) {
@@ -218,7 +257,9 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
           slug,
           shareToken,
           isShareTokenActive: true,
-        }).populate('agentId', 'name email phone avatar');
+        })
+          .populate('agentId', 'name email phone avatar')
+          .lean();
 
         if (privateProp) {
           // Verify expiration
@@ -246,19 +287,27 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      // Fetch agent's profile details
-      const agentProfile = await AgentProfile.findOne({ userId: property.agentId });
+      const agentUserId =
+        typeof property.agentId === 'object' && property.agentId !== null
+          ? (property.agentId as any)._id
+          : property.agentId;
 
-      // Fetch related listings in same city/category
-      const related = await Property.find({
-        _id: { $ne: property._id },
-        status: 'approved',
-        visibility: { $ne: 'private' },
-        category: property.category,
-        'location.city': property.location.city,
-      })
-        .limit(3)
-        .select('title slug price listingType category propertyType location images details');
+      // Parallelize agent profile and related listings fetch
+      const [agentProfile, related] = await Promise.all([
+        AgentProfile.findOne({ userId: agentUserId })
+          .select('agencyName licenseNo bio verificationStatus')
+          .lean(),
+        Property.find({
+          _id: { $ne: property._id },
+          status: 'approved',
+          visibility: { $ne: 'private' },
+          category: property.category,
+          'location.city': property.location.city,
+        })
+          .limit(3)
+          .select('title slug price listingType category propertyType location images details')
+          .lean(),
+      ]);
 
       return reply.send({
         data: {

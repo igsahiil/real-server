@@ -165,8 +165,9 @@ const PropertySchema = new Schema<IProperty>(
 // Geospatial 2dsphere index for radius/near-me queries
 PropertySchema.index({ 'location.geo': '2dsphere' });
 
-// Fast multi-facet search compound index
-PropertySchema.index({ status: 1, listingType: 1, 'location.city': 1, price: 1 });
+// Fast multi-facet search compound indexes
+PropertySchema.index({ status: 1, visibility: 1, listingType: 1, 'location.city': 1, price: 1 });
+PropertySchema.index({ agentId: 1, status: 1, createdAt: -1 });
 
 // Full text index for keywords
 PropertySchema.index({

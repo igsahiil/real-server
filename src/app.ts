@@ -94,11 +94,13 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   // Auth Guards Decorators
   await app.register(authGuardsPlugin);
 
-  // await app.register(fastifyRateLimit, {
-  //   max: 200,
-  //   timeWindow: '1 minute',
-  //   allowList: ['127.0.0.1', 'localhost'],
-  // });
+  if (process.env.NODE_ENV !== 'test') {
+    await app.register(fastifyRateLimit, {
+      max: 200,
+      timeWindow: '1 minute',
+      allowList: ['127.0.0.1', '::1'],
+    });
+  }
 
   await app.register(fastifyMultipart, {
     limits: {

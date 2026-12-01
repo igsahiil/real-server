@@ -1,6 +1,7 @@
 import fp from 'fastify-plugin';
 import { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify';
 import { AgentProfile } from '../models/AgentProfile.js';
+import { User } from '../models/User.js';
 
 export interface TokenPayload {
   id: string;
@@ -39,7 +40,32 @@ const authGuardsPluginAsync: FastifyPluginAsync = async (fastify) => {
       }
 
       const decoded = fastify.jwt.verify<TokenPayload>(token);
-      request.user = decoded;
+
+      // Verify user still exists and is not blocked
+      const userRecord = await User.findById(decoded.id).select('isBlocked role').lean();
+      if (!userRecord) {
+        reply.status(401).send({
+          error: {
+            code: 'UNAUTHORIZED',
+            message: 'Account no longer exists',
+            requestId: request.id,
+          },
+        });
+        return;
+      }
+
+      if (userRecord.isBlocked) {
+        reply.status(403).send({
+          error: {
+            code: 'ACCOUNT_BLOCKED',
+            message: 'Your account has been suspended by an administrator',
+            requestId: request.id,
+          },
+        });
+        return;
+      }
+
+      request.user = { ...decoded, role: userRecord.role };
     } catch (err: any) {
       reply.status(401).send({
         error: {

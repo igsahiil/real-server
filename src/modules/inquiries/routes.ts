@@ -16,12 +16,25 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const { propertyId, name, email, phone, message, preferredTime } = request.body;
 
-      const property = await Property.findById(propertyId);
+      const property = await Property.findById(propertyId).select('agentId status visibility isShareTokenActive').lean();
       if (!property) {
         return reply.status(404).send({
           error: {
             code: 'NOT_FOUND',
             message: 'Property listing not found',
+            requestId: request.id,
+          },
+        });
+      }
+
+      const isInquirable =
+        property.status === 'approved' ||
+        (property.visibility === 'private' && property.isShareTokenActive);
+      if (!isInquirable) {
+        return reply.status(400).send({
+          error: {
+            code: 'PROPERTY_UNAVAILABLE',
+            message: 'Inquiries can only be submitted on active approved or shared listings',
             requestId: request.id,
           },
         });
@@ -62,23 +75,38 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   // GET /api/v1/inquiries/my (user's own submitted inquiries)
-  fastify.get(
+  fastify.get<{ Querystring: { page?: string; limit?: string } }>(
     '/api/v1/inquiries/my',
     { preHandler: [fastify.authenticate] },
     async (request, reply) => {
-      const inquiries = await Inquiry.find({
-        $or: [{ userId: request.user.id }, { email: request.user.email }],
-      })
-        .populate('propertyId', 'title slug price location images')
-        .populate('agentId', 'name email phone avatar')
-        .sort({ createdAt: -1 });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
 
-      return reply.send({ data: inquiries });
+      const filter = {
+        $or: [{ userId: request.user.id }, { email: request.user.email }],
+      };
+
+      const [inquiries, total] = await Promise.all([
+        Inquiry.find(filter)
+          .populate('propertyId', 'title slug price location images')
+          .populate('agentId', 'name email phone avatar')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Inquiry.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: inquiries,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
   );
 
   // GET /api/v1/agent/inquiries (leads for the agent)
-  fastify.get<{ Querystring: { status?: string } }>(
+  fastify.get<{ Querystring: { status?: string; page?: string; limit?: string } }>(
     '/api/v1/agent/inquiries',
     { preHandler: [fastify.authenticate, fastify.requireVerifiedAgent] },
     async (request, reply) => {
@@ -87,11 +115,24 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
         filter.status = request.query.status;
       }
 
-      const inquiries = await Inquiry.find(filter)
-        .populate('propertyId', 'title slug price location images')
-        .sort({ createdAt: -1 });
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(100, Math.max(1, parseInt(request.query.limit || '50', 10)));
+      const skip = (page - 1) * limit;
 
-      return reply.send({ data: inquiries });
+      const [inquiries, total] = await Promise.all([
+        Inquiry.find(filter)
+          .populate('propertyId', 'title slug price location images')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Inquiry.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: inquiries,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
     }
   );
 

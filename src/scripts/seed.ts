@@ -75,7 +75,8 @@ async function seed() {
     });
     console.log('✅ Created default verified agent:', agentEmail);
   } else {
-    console.log('ℹ️ Agent already exists:', agentEmail);
+    await AgentProfile.updateOne({ userId: agent._id }, { $set: { verificationStatus: 'approved' } });
+    console.log('ℹ️ Agent already exists (ensured approved):', agentEmail);
   }
 
   // 3. Seed Default Regular User
