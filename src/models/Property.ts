@@ -27,6 +27,9 @@ export interface IPropertyDocument {
 export interface IPropertyLocation {
   country: string;
   state: string;
+  district?: string;
+  taluka?: string;
+  village?: string;
   city: string;
   locality: string;
   society?: string;
@@ -92,6 +95,9 @@ const PropertySchema = new Schema<IProperty>(
     location: {
       country: { type: String, default: 'India' },
       state: { type: String, default: 'Gujarat' },
+      district: { type: String, trim: true },
+      taluka: { type: String, trim: true },
+      village: { type: String, trim: true },
       city: { type: String, required: true, index: true },
       locality: { type: String, required: true, index: true },
       society: { type: String },

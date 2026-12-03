@@ -44,6 +44,9 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         location: {
           country: body.location.country || 'India',
           state: body.location.state || 'Gujarat',
+          district: body.location.district,
+          taluka: body.location.taluka,
+          village: body.location.village,
           city: body.location.city,
           locality: body.location.locality,
           society: body.location.society,
@@ -181,6 +184,9 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         property.location = {
           country: updates.location.country || property.location.country,
           state: updates.location.state || property.location.state,
+          district: updates.location.district !== undefined ? updates.location.district : property.location.district,
+          taluka: updates.location.taluka !== undefined ? updates.location.taluka : property.location.taluka,
+          village: updates.location.village !== undefined ? updates.location.village : property.location.village,
           city: updates.location.city || property.location.city,
           locality: updates.location.locality || property.location.locality,
           society: updates.location.society || property.location.society,

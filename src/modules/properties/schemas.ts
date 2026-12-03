@@ -3,6 +3,9 @@ import { Type, Static } from '@sinclair/typebox';
 export const PropertyLocationSchema = Type.Object({
   country: Type.Optional(Type.String()),
   state: Type.Optional(Type.String()),
+  district: Type.Optional(Type.String()),
+  taluka: Type.Optional(Type.String()),
+  village: Type.Optional(Type.String()),
   city: Type.String({ minLength: 2 }),
   locality: Type.String({ minLength: 2 }),
   society: Type.Optional(Type.String()),
