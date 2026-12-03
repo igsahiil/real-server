@@ -1,17 +1,30 @@
+import crypto from 'crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
 import { AuditLog } from '../../models/AuditLog.js';
-import { VerifyPropertyBodySchema, VerifyPropertyBody } from './schemas.js';
+import {
+  VerifyPropertyBodySchema,
+  VerifyPropertyBody,
+  GenerateShareTokenBodySchema,
+  GenerateShareTokenBody,
+} from './schemas.js';
 
 export const adminPropertyRoutes: FastifyPluginAsync = async (fastify) => {
-  // GET /api/v1/admin/properties (view moderation queue with pagination)
-  fastify.get<{ Querystring: { status?: string; page?: string; limit?: string } }>(
+  // GET /api/v1/admin/properties (view all properties across all agents with filters & pagination)
+  fastify.get<{ Querystring: { status?: string; visibility?: string; page?: string; limit?: string } }>(
     '/api/v1/admin/properties',
     { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
     async (request, reply) => {
       const filter: Record<string, any> = {};
       if (request.query.status && request.query.status !== 'all') {
         filter.status = request.query.status;
+      }
+      if (request.query.visibility && request.query.visibility !== 'all') {
+        if (request.query.visibility === 'private') {
+          filter.visibility = 'private';
+        } else {
+          filter.visibility = { $ne: 'private' };
+        }
       }
 
       const page = Math.max(1, parseInt(request.query.page || '1', 10));
@@ -111,6 +124,55 @@ export const adminPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       return reply.send({ data: property });
+    }
+  );
+
+  // POST /api/v1/admin/properties/:id/share-token (admin generates or returns active share link for any property)
+  fastify.post<{ Params: { id: string }; Body: GenerateShareTokenBody }>(
+    '/api/v1/admin/properties/:id/share-token',
+    {
+      schema: { body: GenerateShareTokenBodySchema },
+      preHandler: [fastify.authenticate, fastify.requireRole('admin')],
+    },
+    async (request, reply) => {
+      const property = await Property.findById(request.params.id);
+      if (!property) {
+        return reply.status(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Property not found',
+            requestId: request.id,
+          },
+        });
+      }
+
+      const token = crypto.randomBytes(16).toString('hex');
+      const expiresInDays = request.body?.expiresInDays ?? 30;
+      const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
+
+      property.shareToken = token;
+      property.shareTokenExpiresAt = expiresAt;
+      property.isShareTokenActive = true;
+      await property.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: 'SHARE_TOKEN_GENERATED',
+        targetType: 'Property',
+        targetId: property._id,
+        metadata: { expiresInDays, generatedByAdmin: true },
+        ip: request.ip,
+      });
+
+      return reply.send({
+        data: {
+          shareToken: token,
+          sharePath: `/properties/private/${token}`,
+          expiresAt,
+          isShareTokenActive: true,
+        },
+      });
     }
   );
 };
