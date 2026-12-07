@@ -20,6 +20,7 @@ import { inquiryRoutes } from './modules/inquiries/routes.js';
 import { favoriteRoutes } from './modules/favorites/routes.js';
 import { adminDashboardRoutes } from './modules/admin/dashboard.routes.js';
 import { uploadRoutes } from './modules/uploads/routes.js';
+import { locationRoutes } from './modules/locations/routes.js';
 
 export interface AppOptions extends FastifyServerOptions {
   skipDatabase?: boolean;
@@ -126,6 +127,7 @@ export async function buildApp(opts: AppOptions = {}): Promise<FastifyInstance> 
   await app.register(inquiryRoutes);
   await app.register(favoriteRoutes);
   await app.register(uploadRoutes);
+  await app.register(locationRoutes);
 
   return app;
 }
