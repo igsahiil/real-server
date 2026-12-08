@@ -12,6 +12,9 @@ export const config = {
   cookieSecret: process.env.COOKIE_SECRET || 'dev_cookie_secret_change_in_production_12345',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
+  dataGovApiKey: process.env.DATA_GOV_API_KEY || '',
+  dataGovPincodeResourceId:
+    process.env.DATA_GOV_PINCODE_RESOURCE_ID || '5c2f62fe-5afa-4119-a499-fec9d604d5bd',
   isDev: (process.env.NODE_ENV || 'development') === 'development',
   isTest: (process.env.NODE_ENV || 'development') === 'test',
   isProd: process.env.NODE_ENV === 'production',
