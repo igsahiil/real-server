@@ -1,5 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { config } from '../../config/env.js';
+import { LocationDirectory } from '../../models/LocationDirectory.js';
+import { escapeRegex } from '../../utils/regex.js';
 
 const DATA_GOV_BASE_URL = 'https://api.data.gov.in/resource';
 const CACHE_TTL_MS = 1000 * 60 * 60 * 24; // 24 hours
@@ -125,6 +127,103 @@ async function getStateRecords(stateName: string): Promise<DataGovRecord[]> {
 }
 
 export const locationRoutes: FastifyPluginAsync = async (fastify) => {
+  // GET /api/v1/locations/db/districts?state=Gujarat
+  fastify.get<{ Querystring: { state?: string } }>(
+    '/api/v1/locations/db/districts',
+    async (request, reply) => {
+      const state = (request.query.state || '').trim();
+      if (!state) return { data: [] };
+
+      reply.header('Cache-Control', 'public, max-age=3600');
+      const cacheKey = `db:districts:${state.toLowerCase()}`;
+      const cached = getCached<string[]>(cacheKey);
+      if (cached) return { data: cached };
+
+      const districts = await LocationDirectory.distinct('district', {
+        state: new RegExp(`^${escapeRegex(state)}$`, 'i'),
+      });
+      const sorted = (districts as string[]).filter(Boolean).sort((a, b) => a.localeCompare(b));
+      setCached(cacheKey, sorted);
+      return { data: sorted };
+    }
+  );
+
+  // GET /api/v1/locations/db/talukas?state=Gujarat&district=Ahmedabad
+  fastify.get<{ Querystring: { state?: string; district?: string } }>(
+    '/api/v1/locations/db/talukas',
+    async (request, reply) => {
+      const state = (request.query.state || '').trim();
+      const district = (request.query.district || '').trim();
+      if (!state || !district) return { data: [] };
+
+      reply.header('Cache-Control', 'public, max-age=3600');
+      const cacheKey = `db:talukas:${state.toLowerCase()}|${district.toLowerCase()}`;
+      const cached = getCached<string[]>(cacheKey);
+      if (cached) return { data: cached };
+
+      const talukas = await LocationDirectory.distinct('taluka', {
+        state: new RegExp(`^${escapeRegex(state)}$`, 'i'),
+        district: new RegExp(`^${escapeRegex(district)}$`, 'i'),
+      });
+      const sorted = (talukas as string[]).filter(Boolean).sort((a, b) => a.localeCompare(b));
+      setCached(cacheKey, sorted);
+      return { data: sorted };
+    }
+  );
+
+  // GET /api/v1/locations/db/villages?state=Gujarat&district=Ahmedabad&taluka=Asarva&q=
+  fastify.get<{ Querystring: { state?: string; district?: string; taluka?: string; q?: string } }>(
+    '/api/v1/locations/db/villages',
+    async (request, reply) => {
+      const state = (request.query.state || '').trim();
+      const district = (request.query.district || '').trim();
+      const taluka = (request.query.taluka || '').trim();
+      const q = (request.query.q || '').trim();
+
+      if (!state || !district) return { data: [] };
+
+      reply.header('Cache-Control', 'public, max-age=3600');
+      const cacheKey = `db:villages:${state.toLowerCase()}|${district.toLowerCase()}|${taluka.toLowerCase()}|${q.toLowerCase()}`;
+      const cached = getCached<Array<{ name: string; type?: string; villageCode?: number }>>(cacheKey);
+      if (cached) return { data: cached };
+
+      const filter: Record<string, unknown> = {
+        state: new RegExp(`^${escapeRegex(state)}$`, 'i'),
+        district: new RegExp(`^${escapeRegex(district)}$`, 'i'),
+      };
+      if (taluka) {
+        filter.taluka = new RegExp(`^${escapeRegex(taluka)}$`, 'i');
+      }
+      if (q) {
+        filter.village = new RegExp(escapeRegex(q), 'i');
+      }
+
+      const docs = await LocationDirectory.find(filter)
+        .select('village type villageCode')
+        .sort({ village: 1 })
+        .limit(500)
+        .lean();
+
+      const seen = new Set<string>();
+      const results: Array<{ name: string; type?: string; villageCode?: number }> = [];
+      for (const d of docs) {
+        const name = String(d.village || '').trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        results.push({
+          name,
+          type: d.type,
+          villageCode: d.villageCode,
+        });
+      }
+
+      setCached(cacheKey, results);
+      return { data: results };
+    }
+  );
+
   // GET /api/v1/locations/gov/pincode?pin=380015
   fastify.get<{
     Querystring: { pin?: string };
