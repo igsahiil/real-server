@@ -33,7 +33,7 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         agentId: request.user.id,
         title: body.title,
         slug,
-        description: body.description,
+        description: body.description || '',
         listingType: body.listingType,
         category: body.category,
         propertyType: body.propertyType,
@@ -51,7 +51,7 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
           locality: body.location.locality,
           society: body.location.society,
           pincode: body.location.pincode,
-          address: body.location.address,
+          address: body.location.address || '',
           geo: {
             type: 'Point',
             coordinates: body.location.coordinates,
@@ -164,7 +164,7 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Apply updates
       if (updates.title) property.title = updates.title;
-      if (updates.description) property.description = updates.description;
+      if (updates.description !== undefined) property.description = updates.description;
       if (updates.listingType) property.listingType = updates.listingType;
       if (updates.category) property.category = updates.category;
       if (updates.propertyType) property.propertyType = updates.propertyType;

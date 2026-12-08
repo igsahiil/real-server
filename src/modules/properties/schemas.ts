@@ -10,7 +10,7 @@ export const PropertyLocationSchema = Type.Object({
   locality: Type.String({ minLength: 2 }),
   society: Type.Optional(Type.String()),
   pincode: Type.String({ minLength: 4 }),
-  address: Type.String({ minLength: 5 }),
+  address: Type.Optional(Type.String()),
   coordinates: Type.Tuple([Type.Number(), Type.Number()]), // [lng, lat]
   boundary: Type.Optional(
     Type.Object({
@@ -33,7 +33,7 @@ export const PropertyDocumentSchema = Type.Object({
 
 export const CreatePropertyBodySchema = Type.Object({
   title: Type.String({ minLength: 5, maxLength: 200 }),
-  description: Type.String({ minLength: 20, maxLength: 5000 }),
+  description: Type.Optional(Type.String({ maxLength: 5000 })),
   listingType: Type.Union([Type.Literal('sale'), Type.Literal('rent'), Type.Literal('lease')]),
   category: Type.Union([Type.Literal('residential'), Type.Literal('commercial'), Type.Literal('plot_land')]),
   propertyType: Type.String({ minLength: 2 }),

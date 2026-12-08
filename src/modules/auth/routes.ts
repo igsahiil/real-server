@@ -1,5 +1,7 @@
 import { FastifyPluginAsync } from 'fastify';
 import { AuthService } from './service.js';
+import { User } from '../../models/User.js';
+import { AgentProfile } from '../../models/AgentProfile.js';
 import {
   RegisterBodySchema,
   RegisterAgentBodySchema,
@@ -141,6 +143,78 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const { user, profile } = await AuthService.getMe(request.user.id);
 
+      return reply.send({
+        data: {
+          user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            isEmailVerified: user.isEmailVerified,
+            avatar: user.avatar,
+          },
+          agentProfile: profile
+            ? {
+                id: profile._id,
+                agencyName: profile.agencyName,
+                licenseNo: profile.licenseNo,
+                idProofUrl: profile.idProofUrl,
+                address: profile.address,
+                bio: profile.bio,
+                verificationStatus: profile.verificationStatus,
+                rejectionReason: profile.rejectionReason,
+              }
+            : undefined,
+        },
+      });
+    }
+  );
+
+  // PATCH /api/v1/auth/profile
+  fastify.patch<{
+    Body: {
+      name?: string;
+      phone?: string;
+      agencyName?: string;
+      licenseNo?: string;
+      address?: string;
+      bio?: string;
+    };
+  }>(
+    '/api/v1/auth/profile',
+    { preHandler: [fastify.authenticate] },
+    async (request, reply) => {
+      const { name, phone, agencyName, licenseNo, address, bio } = request.body || {};
+
+      const userUpdates: Record<string, string> = {};
+      if (typeof name === 'string' && name.trim().length >= 2) {
+        userUpdates.name = name.trim();
+      }
+      if (typeof phone === 'string') {
+        userUpdates.phone = phone.trim();
+      }
+
+      if (Object.keys(userUpdates).length > 0) {
+        await User.findByIdAndUpdate(request.user.id, { $set: userUpdates });
+      }
+
+      if (request.user.role === 'agent') {
+        const profileUpdates: Record<string, string> = {};
+        if (typeof agencyName === 'string') profileUpdates.agencyName = agencyName.trim();
+        if (typeof licenseNo === 'string') profileUpdates.licenseNo = licenseNo.trim();
+        if (typeof address === 'string') profileUpdates.address = address.trim();
+        if (typeof bio === 'string') profileUpdates.bio = bio.trim();
+
+        if (Object.keys(profileUpdates).length > 0) {
+          await AgentProfile.findOneAndUpdate(
+            { userId: request.user.id },
+            { $set: profileUpdates }
+          );
+        }
+      }
+
+      const { user, profile } = await AuthService.getMe(request.user.id);
       return reply.send({
         data: {
           user: {

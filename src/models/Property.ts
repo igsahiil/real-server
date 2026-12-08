@@ -34,7 +34,7 @@ export interface IPropertyLocation {
   locality: string;
   society?: string;
   pincode: string;
-  address: string;
+  address?: string;
   geo: {
     type: 'Point';
     coordinates: [number, number]; // [longitude, latitude]
@@ -49,7 +49,7 @@ export interface IProperty extends Document {
   agentId: Types.ObjectId;
   title: string;
   slug: string;
-  description: string;
+  description?: string;
   listingType: PropertyListingType;
   category: PropertyCategory;
   propertyType: string;
@@ -84,7 +84,7 @@ const PropertySchema = new Schema<IProperty>(
     agentId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, index: true, lowercase: true },
-    description: { type: String, required: true },
+    description: { type: String, default: '' },
     listingType: { type: String, enum: ['sale', 'rent', 'lease'], required: true, index: true },
     category: { type: String, enum: ['residential', 'commercial', 'plot_land'], required: true, index: true },
     propertyType: { type: String, required: true, index: true },
@@ -102,7 +102,7 @@ const PropertySchema = new Schema<IProperty>(
       locality: { type: String, required: true, index: true },
       society: { type: String },
       pincode: { type: String, required: true },
-      address: { type: String, required: true },
+      address: { type: String, default: '' },
       geo: {
         type: { type: String, enum: ['Point'], default: 'Point' },
         coordinates: { type: [Number], required: true }, // [lng, lat]
