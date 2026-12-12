@@ -1,6 +1,10 @@
+import crypto from 'crypto';
 import { User, IUser } from '../../models/User.js';
 import { AgentProfile, IAgentProfile } from '../../models/AgentProfile.js';
+import { OtpCode } from '../../models/OtpCode.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
+import { normalizeWhatsAppPhone, sendWhatsAppOtpTemplate } from '../../utils/whatsapp.js';
+import { escapeRegex } from '../../utils/regex.js';
 import { RegisterBody, RegisterAgentBody, LoginBody } from './schemas.js';
 
 export class AuthService {
@@ -78,12 +82,159 @@ export class AuthService {
       throw error;
     }
 
+    if (!user.passwordHash) {
+      const error: any = new Error('This account uses WhatsApp OTP sign in.');
+      error.statusCode = 401;
+      error.code = 'INVALID_CREDENTIALS';
+      throw error;
+    }
+
     const isValid = await verifyPassword(user.passwordHash, body.password);
     if (!isValid) {
       const error: any = new Error('Invalid email or password');
       error.statusCode = 401;
       error.code = 'INVALID_CREDENTIALS';
       throw error;
+    }
+
+    let profile: IAgentProfile | null = null;
+    if (user.role === 'agent') {
+      profile = await AgentProfile.findOne({ userId: user._id });
+    }
+
+    return { user, profile };
+  }
+
+  static async findUserByPhone(normalizedPhone: string): Promise<IUser | null> {
+    const last10 = normalizedPhone.slice(-10);
+    return User.findOne({
+      $or: [
+        { phone: normalizedPhone },
+        { phone: `+${normalizedPhone}` },
+        { phone: last10 },
+        { phone: new RegExp(`${escapeRegex(last10)}$`) },
+      ],
+    });
+  }
+
+  static async sendWhatsAppOtp(rawPhone: string): Promise<{
+    exists: boolean;
+    phone: string;
+    devOtp?: string;
+  }> {
+    const phone = normalizeWhatsAppPhone(rawPhone);
+    if (phone.length < 10 || phone.length > 15) {
+      const err: any = new Error('Please enter a valid 10-digit mobile number.');
+      err.statusCode = 400;
+      err.code = 'INVALID_PHONE';
+      throw err;
+    }
+
+    const existingUser = await this.findUserByPhone(phone);
+    if (existingUser?.isBlocked) {
+      const err: any = new Error('Your account has been deactivated. Please contact support.');
+      err.statusCode = 403;
+      err.code = 'ACCOUNT_BLOCKED';
+      throw err;
+    }
+    if (existingUser?.role === 'admin') {
+      const err: any = new Error('Admin accounts must sign in using email and password.');
+      err.statusCode = 403;
+      err.code = 'ADMIN_OTP_DISABLED';
+      throw err;
+    }
+
+    // 60-second resend cooldown
+    const recent = await OtpCode.findOne({ phone }).sort({ createdAt: -1 });
+    if (recent && Date.now() - recent.createdAt.getTime() < 60_000) {
+      const waitSec = Math.ceil((60_000 - (Date.now() - recent.createdAt.getTime())) / 1000);
+      const err: any = new Error(`Please wait ${waitSec}s before requesting a new OTP.`);
+      err.statusCode = 429;
+      err.code = 'OTP_COOLDOWN';
+      throw err;
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = crypto.createHash('sha256').update(`${phone}:${otp}`).digest('hex');
+
+    await OtpCode.deleteMany({ phone });
+    await OtpCode.create({
+      phone,
+      otpHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    });
+
+    const { sentViaApi } = await sendWhatsAppOtpTemplate(phone, otp);
+
+    return {
+      exists: Boolean(existingUser),
+      phone,
+      ...(sentViaApi ? {} : { devOtp: otp }),
+    };
+  }
+
+  static async verifyWhatsAppOtp(params: {
+    phone: string;
+    otp: string;
+    name?: string;
+  }): Promise<{ user: IUser; profile?: IAgentProfile | null }> {
+    const phone = normalizeWhatsAppPhone(params.phone);
+    const otpRecord = await OtpCode.findOne({ phone }).sort({ createdAt: -1 });
+
+    if (!otpRecord || otpRecord.expiresAt.getTime() < Date.now()) {
+      const err: any = new Error('OTP expired or not found. Please request a new OTP.');
+      err.statusCode = 400;
+      err.code = 'OTP_EXPIRED';
+      throw err;
+    }
+
+    if (otpRecord.attempts >= 5) {
+      await OtpCode.deleteMany({ phone });
+      const err: any = new Error('Too many incorrect attempts. Please request a new OTP.');
+      err.statusCode = 429;
+      err.code = 'OTP_MAX_ATTEMPTS';
+      throw err;
+    }
+
+    const candidateHash = crypto
+      .createHash('sha256')
+      .update(`${phone}:${params.otp.trim()}`)
+      .digest('hex');
+
+    if (candidateHash !== otpRecord.otpHash) {
+      otpRecord.attempts += 1;
+      await otpRecord.save();
+      const err: any = new Error('Invalid OTP code. Please try again.');
+      err.statusCode = 400;
+      err.code = 'INVALID_OTP';
+      throw err;
+    }
+
+    // Valid OTP — consume it
+    await OtpCode.deleteMany({ phone });
+
+    let user = await this.findUserByPhone(phone);
+    if (!user) {
+      const cleanName = params.name?.trim();
+      if (!cleanName || cleanName.length < 2) {
+        const err: any = new Error('Please enter your full name to create your account.');
+        err.statusCode = 400;
+        err.code = 'NAME_REQUIRED';
+        throw err;
+      }
+      user = await User.create({
+        name: cleanName,
+        phone,
+        role: 'user',
+        isEmailVerified: false,
+        isBlocked: false,
+      });
+    } else if (user.isBlocked) {
+      const err: any = new Error('Your account has been deactivated. Please contact support.');
+      err.statusCode = 403;
+      err.code = 'ACCOUNT_BLOCKED';
+      throw err;
     }
 
     let profile: IAgentProfile | null = null;

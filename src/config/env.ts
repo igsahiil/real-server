@@ -15,6 +15,14 @@ export const config = {
   dataGovApiKey: process.env.DATA_GOV_API_KEY || '',
   dataGovPincodeResourceId:
     process.env.DATA_GOV_PINCODE_RESOURCE_ID || '5c2f62fe-5afa-4119-a499-fec9d604d5bd',
+  whatsapp: {
+    apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0',
+    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+    accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
+    otpTemplateName: process.env.WHATSAPP_OTP_TEMPLATE_NAME || '',
+    otpTemplateLang: process.env.WHATSAPP_OTP_TEMPLATE_LANG || 'en_US',
+    otpHasButton: (process.env.WHATSAPP_OTP_HAS_BUTTON || 'true').toLowerCase() === 'true',
+  },
   isDev: (process.env.NODE_ENV || 'development') === 'development',
   isTest: (process.env.NODE_ENV || 'development') === 'test',
   isProd: process.env.NODE_ENV === 'production',

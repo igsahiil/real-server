@@ -27,6 +27,18 @@ export const LoginBodySchema = Type.Object({
 });
 export type LoginBody = Static<typeof LoginBodySchema>;
 
+export const WhatsAppSendOtpBodySchema = Type.Object({
+  phone: Type.String({ minLength: 10, maxLength: 20 }),
+});
+export type WhatsAppSendOtpBody = Static<typeof WhatsAppSendOtpBodySchema>;
+
+export const WhatsAppVerifyOtpBodySchema = Type.Object({
+  phone: Type.String({ minLength: 10, maxLength: 20 }),
+  otp: Type.String({ minLength: 4, maxLength: 8 }),
+  name: Type.Optional(Type.String({ minLength: 2, maxLength: 100 })),
+});
+export type WhatsAppVerifyOtpBody = Static<typeof WhatsAppVerifyOtpBodySchema>;
+
 export const VerifyAgentBodySchema = Type.Object({
   status: Type.Union([
     Type.Literal('approved'),

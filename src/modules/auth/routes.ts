@@ -6,9 +6,13 @@ import {
   RegisterBodySchema,
   RegisterAgentBodySchema,
   LoginBodySchema,
+  WhatsAppSendOtpBodySchema,
+  WhatsAppVerifyOtpBodySchema,
   RegisterBody,
   RegisterAgentBody,
   LoginBody,
+  WhatsAppSendOtpBody,
+  WhatsAppVerifyOtpBody,
 } from './schemas.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
@@ -29,7 +33,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const { user } = await AuthService.registerUser(request.body);
 
       const token = fastify.jwt.sign(
-        { id: user._id.toString(), email: user.email, role: user.role },
+        { id: user._id.toString(), email: user.email || '', role: user.role },
         { expiresIn: '7d' }
       );
 
@@ -59,7 +63,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const { user, profile } = await AuthService.registerAgent(request.body);
 
       const token = fastify.jwt.sign(
-        { id: user._id.toString(), email: user.email, role: user.role },
+        { id: user._id.toString(), email: user.email || '', role: user.role },
         { expiresIn: '7d' }
       );
 
@@ -95,7 +99,56 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       const { user, profile } = await AuthService.login(request.body);
 
       const token = fastify.jwt.sign(
-        { id: user._id.toString(), email: user.email, role: user.role },
+        { id: user._id.toString(), email: user.email || '', role: user.role },
+        { expiresIn: '7d' }
+      );
+
+      reply.setCookie('token', token, cookieOptions);
+
+      return reply.send({
+        data: {
+          user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            isEmailVerified: user.isEmailVerified,
+          },
+          agentProfile: profile
+            ? {
+                id: profile._id,
+                agencyName: profile.agencyName,
+                licenseNo: profile.licenseNo,
+                verificationStatus: profile.verificationStatus,
+                rejectionReason: profile.rejectionReason,
+              }
+            : undefined,
+          token,
+        },
+      });
+    }
+  );
+
+  // POST /api/v1/auth/whatsapp/send-otp
+  fastify.post<{ Body: WhatsAppSendOtpBody }>(
+    '/api/v1/auth/whatsapp/send-otp',
+    { schema: { body: WhatsAppSendOtpBodySchema } },
+    async (request, reply) => {
+      const result = await AuthService.sendWhatsAppOtp(request.body.phone);
+      return reply.send({ data: result });
+    }
+  );
+
+  // POST /api/v1/auth/whatsapp/verify-otp
+  fastify.post<{ Body: WhatsAppVerifyOtpBody }>(
+    '/api/v1/auth/whatsapp/verify-otp',
+    { schema: { body: WhatsAppVerifyOtpBodySchema } },
+    async (request, reply) => {
+      const { user, profile } = await AuthService.verifyWhatsAppOtp(request.body);
+
+      const token = fastify.jwt.sign(
+        { id: user._id.toString(), email: user.email || '', role: user.role },
         { expiresIn: '7d' }
       );
 
