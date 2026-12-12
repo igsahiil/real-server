@@ -169,4 +169,69 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({ data: inquiry });
     }
   );
+
+  // GET /api/v1/admin/inquiries (all leads across every agent for admin)
+  fastify.get<{ Querystring: { status?: string; agentId?: string; page?: string; limit?: string } }>(
+    '/api/v1/admin/inquiries',
+    { preHandler: [fastify.authenticate, fastify.requireRole('admin')] },
+    async (request, reply) => {
+      const filter: Record<string, any> = {};
+      if (request.query.status && request.query.status !== 'all') {
+        filter.status = request.query.status;
+      }
+      if (request.query.agentId) {
+        filter.agentId = request.query.agentId;
+      }
+
+      const page = Math.max(1, parseInt(request.query.page || '1', 10));
+      const limit = Math.min(200, Math.max(1, parseInt(request.query.limit || '100', 10)));
+      const skip = (page - 1) * limit;
+
+      const [inquiries, total] = await Promise.all([
+        Inquiry.find(filter)
+          .populate('propertyId', 'title slug price location images')
+          .populate('agentId', 'name email phone')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Inquiry.countDocuments(filter),
+      ]);
+
+      return reply.send({
+        data: inquiries,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
+    }
+  );
+
+  // PATCH /api/v1/admin/inquiries/:id/status (admin updates lead status/notes)
+  fastify.patch<{ Params: { id: string }; Body: UpdateInquiryStatusBody }>(
+    '/api/v1/admin/inquiries/:id/status',
+    {
+      schema: { body: UpdateInquiryStatusBodySchema },
+      preHandler: [fastify.authenticate, fastify.requireRole('admin')],
+    },
+    async (request, reply) => {
+      const { id } = request.params;
+      const { status, notes } = request.body;
+
+      const inquiry = await Inquiry.findById(id);
+      if (!inquiry) {
+        return reply.status(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Inquiry not found',
+            requestId: request.id,
+          },
+        });
+      }
+
+      inquiry.status = status;
+      if (notes !== undefined) inquiry.notes = notes;
+      await inquiry.save();
+
+      return reply.send({ data: inquiry });
+    }
+  );
 };
