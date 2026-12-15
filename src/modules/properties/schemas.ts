@@ -49,6 +49,13 @@ export const CreatePropertyBodySchema = Type.Object({
   floorPlanUrl: Type.Optional(Type.String()),
   documents: Type.Optional(Type.Array(PropertyDocumentSchema)),
   visibility: Type.Optional(Type.Union([Type.Literal('public'), Type.Literal('private')])),
+  guestContact: Type.Optional(
+    Type.Object({
+      name: Type.String({ minLength: 2, maxLength: 100 }),
+      phone: Type.String({ minLength: 6, maxLength: 20 }),
+      email: Type.Optional(Type.String({ maxLength: 150 })),
+    })
+  ),
 });
 export type CreatePropertyBody = Static<typeof CreatePropertyBodySchema>;
 

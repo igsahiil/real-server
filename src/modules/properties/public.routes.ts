@@ -2,6 +2,8 @@ import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
 import { AgentProfile } from '../../models/AgentProfile.js';
 import { escapeRegex } from '../../utils/regex.js';
+import { generatePropertySlug } from '../../utils/slug.js';
+import { CreatePropertyBodySchema, CreatePropertyBody } from './schemas.js';
 
 interface PublicPropertyQuery {
   page?: string;
@@ -294,9 +296,11 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
 
       // Parallelize agent profile and related listings fetch
       const [agentProfile, related] = await Promise.all([
-        AgentProfile.findOne({ userId: agentUserId })
-          .select('agencyName licenseNo bio verificationStatus')
-          .lean(),
+        agentUserId
+          ? AgentProfile.findOne({ userId: agentUserId })
+              .select('agencyName licenseNo bio verificationStatus')
+              .lean()
+          : Promise.resolve(null),
         Property.find({
           _id: { $ne: property._id },
           status: 'approved',
@@ -324,6 +328,98 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
           isPrivateView: property.visibility === 'private',
         },
       });
+    }
+  );
+
+  // POST /api/v1/properties (open property submission for guests, normal users, agents, and admins)
+  fastify.post<{ Body: CreatePropertyBody }>(
+    '/api/v1/properties',
+    { schema: { body: CreatePropertyBodySchema } },
+    async (request, reply) => {
+      const body = request.body;
+
+      // Check optional JWT authentication
+      let authUser: { id: string; role: 'user' | 'agent' | 'admin' } | null = null;
+      const token =
+        request.cookies.token ||
+        request.headers.authorization?.replace(/^Bearer\s+/i, '');
+      if (token) {
+        try {
+          const decoded: any = fastify.jwt.verify(token);
+          if (decoded?.id) {
+            authUser = { id: decoded.id, role: decoded.role || 'user' };
+          }
+        } catch {
+          // Treat invalid/expired token as guest submission
+        }
+      }
+
+      if (!authUser) {
+        if (!body.guestContact?.name?.trim() || !body.guestContact?.phone?.trim()) {
+          return reply.status(400).send({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Your name and phone number are required to post a property as a guest',
+              requestId: request.id,
+            },
+          });
+        }
+      }
+
+      const postedByType = authUser ? authUser.role : 'guest';
+      const initialStatus = authUser?.role === 'admin' ? 'approved' : 'pending';
+      const slug = generatePropertySlug(body.title, body.location.city, body.location.locality);
+
+      const property = await Property.create({
+        agentId: authUser ? authUser.id : undefined,
+        postedByType,
+        guestContact: !authUser && body.guestContact
+          ? {
+              name: body.guestContact.name.trim(),
+              phone: body.guestContact.phone.trim(),
+              email: body.guestContact.email?.trim() || undefined,
+            }
+          : undefined,
+        title: body.title,
+        slug,
+        description: body.description || '',
+        listingType: body.listingType,
+        category: body.category,
+        propertyType: body.propertyType,
+        price: body.price,
+        priceNegotiable: body.priceNegotiable ?? false,
+        maintenance: body.maintenance,
+        securityDeposit: body.securityDeposit,
+        location: {
+          country: body.location.country || 'India',
+          state: body.location.state || 'Gujarat',
+          district: body.location.district,
+          taluka: body.location.taluka,
+          village: body.location.village,
+          city: body.location.city,
+          locality: body.location.locality,
+          society: body.location.society,
+          pincode: body.location.pincode,
+          address: body.location.address || '',
+          geo: {
+            type: 'Point',
+            coordinates: body.location.coordinates,
+          },
+          boundary: body.location.boundary,
+        },
+        details: body.details || {},
+        amenities: body.amenities || [],
+        images: body.images,
+        videoUrl: body.videoUrl,
+        floorPlanUrl: body.floorPlanUrl,
+        documents: body.documents || [],
+        visibility: body.visibility || 'public',
+        status: initialStatus,
+        approvedAt: initialStatus === 'approved' ? new Date() : undefined,
+        approvedBy: initialStatus === 'approved' ? authUser?.id : undefined,
+      });
+
+      return reply.status(201).send({ data: property });
     }
   );
 };

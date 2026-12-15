@@ -16,7 +16,9 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
     async (request, reply) => {
       const { propertyId, name, email, phone, message, preferredTime } = request.body;
 
-      const property = await Property.findById(propertyId).select('agentId status visibility isShareTokenActive').lean();
+      const property = await Property.findById(propertyId)
+        .select('agentId postedByType status visibility isShareTokenActive')
+        .lean();
       if (!property) {
         return reply.status(404).send({
           error: {
@@ -52,9 +54,15 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
+      const routeToAdmin =
+        !property.agentId ||
+        property.postedByType === 'guest' ||
+        property.postedByType === 'user';
+
       const inquiry = await Inquiry.create({
         propertyId: property._id,
-        agentId: property.agentId,
+        agentId: routeToAdmin ? undefined : property.agentId,
+        routedToAdmin: routeToAdmin,
         userId,
         name,
         email,
@@ -67,7 +75,9 @@ export const inquiryRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(201).send({
         data: {
           id: inquiry._id,
-          message: 'Inquiry sent successfully to the listing agent',
+          message: routeToAdmin
+            ? 'Inquiry sent successfully to our Admin team'
+            : 'Inquiry sent successfully to the listing agent',
           status: inquiry.status,
         },
       });

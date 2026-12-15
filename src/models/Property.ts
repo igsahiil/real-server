@@ -3,6 +3,13 @@ import mongoose, { Schema, Document, Types } from 'mongoose';
 export type PropertyListingType = 'sale' | 'rent' | 'lease';
 export type PropertyCategory = 'residential' | 'commercial' | 'plot_land';
 export type PropertyVisibility = 'public' | 'private';
+export type PropertyPostedByType = 'agent' | 'user' | 'guest' | 'admin';
+
+export interface IGuestContact {
+  name: string;
+  phone: string;
+  email?: string;
+}
 export type PropertyStatus =
   | 'draft'
   | 'pending'
@@ -46,7 +53,9 @@ export interface IPropertyLocation {
 }
 
 export interface IProperty extends Document {
-  agentId: Types.ObjectId;
+  agentId?: Types.ObjectId;
+  postedByType?: PropertyPostedByType;
+  guestContact?: IGuestContact;
   title: string;
   slug: string;
   description?: string;
@@ -81,7 +90,18 @@ export interface IProperty extends Document {
 
 const PropertySchema = new Schema<IProperty>(
   {
-    agentId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    agentId: { type: Schema.Types.ObjectId, ref: 'User', required: false, index: true },
+    postedByType: {
+      type: String,
+      enum: ['agent', 'user', 'guest', 'admin'],
+      default: 'agent',
+      index: true,
+    },
+    guestContact: {
+      name: { type: String, trim: true },
+      phone: { type: String, trim: true },
+      email: { type: String, trim: true, lowercase: true },
+    },
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, index: true, lowercase: true },
     description: { type: String, default: '' },

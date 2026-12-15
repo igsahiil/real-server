@@ -36,10 +36,9 @@ export const uploadRoutes: FastifyPluginAsync = async (fastify) => {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   }
 
-  // POST /api/v1/uploads (authenticated upload for photos, videos, and PDFs)
+  // POST /api/v1/uploads (upload photos, videos, and PDFs - open for guests & authenticated users)
   fastify.post(
     '/api/v1/uploads',
-    { preHandler: [fastify.authenticate] },
     async (request, reply) => {
       const parts = request.files();
       const uploadedFiles: Array<{
