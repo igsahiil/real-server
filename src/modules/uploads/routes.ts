@@ -3,8 +3,23 @@ import path from 'path';
 import crypto from 'crypto';
 import { pipeline } from 'stream/promises';
 import { FastifyPluginAsync } from 'fastify';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 
 const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
+
+function getR2Config() {
+  const endpoint = process.env.R2_ENDPOINT?.trim();
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID?.trim();
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY?.trim();
+  const bucket = process.env.R2_BUCKET_NAME?.trim();
+  const publicUrl = process.env.R2_PUBLIC_URL?.trim().replace(/\/+$/, '');
+
+  if (!endpoint || !accessKeyId || !secretAccessKey || !bucket || !publicUrl) {
+    return null;
+  }
+
+  return { endpoint, accessKeyId, secretAccessKey, bucket, publicUrl };
+}
 
 const ALLOWED_MIME_TYPES: Record<string, { ext: string; kind: 'image' | 'video' | 'pdf' }> = {
   'image/jpeg': { ext: '.jpg', kind: 'image' },
@@ -71,16 +86,51 @@ export const uploadRoutes: FastifyPluginAsync = async (fastify) => {
         }
 
         const uniqueName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${meta.ext}`;
-        const destPath = path.join(UPLOAD_DIR, uniqueName);
-        await pipeline(part.file, fs.createWriteStream(destPath));
+        const r2 = getR2Config();
 
-        uploadedFiles.push({
-          url: `${baseUrl}/uploads/${uniqueName}`,
-          filename: uniqueName,
-          originalName: part.filename,
-          mimetype: part.mimetype,
-          kind: meta.kind,
-        });
+        if (r2) {
+          const chunks: Buffer[] = [];
+          for await (const chunk of part.file) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          }
+          const bodyBuffer = Buffer.concat(chunks);
+          const s3 = new S3Client({
+            region: 'auto',
+            endpoint: r2.endpoint,
+            credentials: {
+              accessKeyId: r2.accessKeyId,
+              secretAccessKey: r2.secretAccessKey,
+            },
+          });
+          await s3.send(
+            new PutObjectCommand({
+              Bucket: r2.bucket,
+              Key: uniqueName,
+              Body: bodyBuffer,
+              ContentType: part.mimetype,
+              CacheControl: 'public, max-age=31536000, immutable',
+            })
+          );
+
+          uploadedFiles.push({
+            url: `${r2.publicUrl}/${uniqueName}`,
+            filename: uniqueName,
+            originalName: part.filename,
+            mimetype: part.mimetype,
+            kind: meta.kind,
+          });
+        } else {
+          const destPath = path.join(UPLOAD_DIR, uniqueName);
+          await pipeline(part.file, fs.createWriteStream(destPath));
+
+          uploadedFiles.push({
+            url: `${baseUrl}/uploads/${uniqueName}`,
+            filename: uniqueName,
+            originalName: part.filename,
+            mimetype: part.mimetype,
+            kind: meta.kind,
+          });
+        }
       }
 
       if (uploadedFiles.length === 0) {
