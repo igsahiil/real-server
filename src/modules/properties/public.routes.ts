@@ -148,6 +148,101 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
     }
   );
 
+  // GET /api/v1/properties/stats (live public counts & verified partners)
+  fastify.get('/api/v1/properties/stats', async (_request, reply) => {
+    const publicMatch = {
+      status: 'approved',
+      visibility: { $ne: 'private' },
+    };
+
+    const [
+      totalProperties,
+      verifiedPartnersCount,
+      distinctCities,
+      distinctLocalities,
+      categoryAgg,
+      villaCount,
+      flatCount,
+      cityAgg,
+      partnersRaw,
+    ] = await Promise.all([
+      Property.countDocuments(publicMatch),
+      AgentProfile.countDocuments({ verificationStatus: 'approved' }),
+      Property.distinct('location.city', publicMatch),
+      Property.distinct('location.locality', publicMatch),
+      Property.aggregate([
+        { $match: publicMatch },
+        { $group: { _id: '$category', count: { $sum: 1 } } },
+      ]),
+      Property.countDocuments({
+        ...publicMatch,
+        category: 'residential',
+        propertyType: { $regex: /villa|bungalow/i },
+      }),
+      Property.countDocuments({
+        ...publicMatch,
+        category: 'residential',
+        propertyType: { $regex: /apartment|flat|penthouse|duplex|studio/i },
+      }),
+      Property.aggregate([
+        { $match: publicMatch },
+        {
+          $group: {
+            _id: { $toLower: { $trim: { input: '$location.city' } } },
+            name: { $first: '$location.city' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { count: -1 } },
+      ]),
+      AgentProfile.find({ verificationStatus: 'approved' })
+        .populate('userId', 'name')
+        .select('agencyName licenseNo userId')
+        .sort({ createdAt: -1 })
+        .limit(4)
+        .lean(),
+    ]);
+
+    const categoryMap: Record<string, number> = {};
+    for (const row of categoryAgg) {
+      if (row._id) categoryMap[String(row._id)] = row.count;
+    }
+
+    const cityCounts: Record<string, number> = {};
+    for (const row of cityAgg) {
+      if (row._id) cityCounts[String(row._id)] = row.count;
+    }
+
+    const partners = partnersRaw.map((p: any) => ({
+      id: String(p._id),
+      agencyName: p.agencyName || p.userId?.name || 'Verified Partner',
+      agentName: p.userId?.name || '',
+      licenseNo: p.licenseNo || '',
+    }));
+
+    return reply.send({
+      data: {
+        totalProperties,
+        verifiedPartners: verifiedPartnersCount,
+        citiesCovered: distinctCities.filter(Boolean).length,
+        localitiesCovered: distinctLocalities.filter(Boolean).length,
+        categories: {
+          residential: categoryMap.residential || 0,
+          flats: flatCount,
+          villas: villaCount,
+          commercial: categoryMap.commercial || 0,
+          plot_land: categoryMap.plot_land || 0,
+        },
+        cityCounts,
+        topCities: cityAgg.slice(0, 4).map((c: any) => ({
+          name: c.name,
+          count: c.count,
+        })),
+        partners,
+      },
+    });
+  });
+
   // GET /api/v1/properties/featured
   fastify.get('/api/v1/properties/featured', async (request, reply) => {
     const featured = await Property.find({
