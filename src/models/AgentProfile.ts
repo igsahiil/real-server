@@ -11,6 +11,7 @@ export interface IAgentProfile extends Document {
   bio?: string;
   verificationStatus: AgentVerificationStatus;
   rejectionReason?: string;
+  jantriEnabled?: boolean;
   verifiedBy?: Types.ObjectId;
   verifiedAt?: Date;
   createdAt: Date;
@@ -32,6 +33,7 @@ const AgentProfileSchema = new Schema<IAgentProfile>(
       index: true,
     },
     rejectionReason: { type: String, trim: true },
+    jantriEnabled: { type: Boolean, default: false },
     verifiedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     verifiedAt: { type: Date },
   },

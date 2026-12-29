@@ -94,4 +94,54 @@ export const adminAgentRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
   );
+
+  // PATCH /api/v1/admin/agents/:id/jantri
+  fastify.patch<{ Params: { id: string }; Body: { jantriEnabled: boolean } }>(
+    '/api/v1/admin/agents/:id/jantri',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['jantriEnabled'],
+          properties: { jantriEnabled: { type: 'boolean' } },
+        },
+      },
+      preHandler: [fastify.authenticate, fastify.requireRole('admin')],
+    },
+    async (request, reply) => {
+      const { id } = request.params;
+      const { jantriEnabled } = request.body;
+
+      const agent = await AgentProfile.findById(id);
+      if (!agent) {
+        return reply.status(404).send({
+          error: {
+            code: 'NOT_FOUND',
+            message: 'Agent profile not found',
+            requestId: request.id,
+          },
+        });
+      }
+
+      agent.jantriEnabled = Boolean(jantriEnabled);
+      await agent.save();
+
+      await AuditLog.create({
+        actorId: request.user.id,
+        actorRole: request.user.role,
+        action: 'AGENT_JANTRI_TOGGLED',
+        targetType: 'AgentProfile',
+        targetId: agent._id,
+        metadata: { jantriEnabled: agent.jantriEnabled },
+        ip: request.ip,
+      });
+
+      return reply.send({
+        data: {
+          id: agent._id,
+          jantriEnabled: agent.jantriEnabled,
+        },
+      });
+    }
+  );
 };
