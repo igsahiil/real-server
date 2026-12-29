@@ -129,7 +129,7 @@ const PropertySchema = new Schema<IProperty>(
       },
       boundary: {
         type: { type: String, enum: ['Polygon'] },
-        coordinates: { type: [[[Number]]] },
+        coordinates: { type: [[[Number]]], default: undefined },
       },
     },
     details: { type: Schema.Types.Mixed, default: {} },
