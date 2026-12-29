@@ -84,6 +84,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
             agencyName: profile.agencyName,
             licenseNo: profile.licenseNo,
             verificationStatus: profile.verificationStatus,
+            jantriEnabled: Boolean(profile.jantriEnabled),
           },
           token,
         },
@@ -122,6 +123,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
                 licenseNo: profile.licenseNo,
                 verificationStatus: profile.verificationStatus,
                 rejectionReason: profile.rejectionReason,
+                jantriEnabled: Boolean(profile.jantriEnabled),
               }
             : undefined,
           token,
@@ -171,6 +173,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
                 licenseNo: profile.licenseNo,
                 verificationStatus: profile.verificationStatus,
                 rejectionReason: profile.rejectionReason,
+                jantriEnabled: Boolean(profile.jantriEnabled),
               }
             : undefined,
           token,
@@ -217,6 +220,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
                 bio: profile.bio,
                 verificationStatus: profile.verificationStatus,
                 rejectionReason: profile.rejectionReason,
+                jantriEnabled: Boolean(profile.jantriEnabled),
               }
             : undefined,
         },
@@ -289,6 +293,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
                 bio: profile.bio,
                 verificationStatus: profile.verificationStatus,
                 rejectionReason: profile.rejectionReason,
+                jantriEnabled: Boolean(profile.jantriEnabled),
               }
             : undefined,
         },
