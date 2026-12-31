@@ -8,11 +8,17 @@ import {
   LoginBodySchema,
   WhatsAppSendOtpBodySchema,
   WhatsAppVerifyOtpBodySchema,
+  ChangePasswordBodySchema,
+  ForgotPasswordSendOtpBodySchema,
+  ForgotPasswordResetBodySchema,
   RegisterBody,
   RegisterAgentBody,
   LoginBody,
   WhatsAppSendOtpBody,
   WhatsAppVerifyOtpBody,
+  ChangePasswordBody,
+  ForgotPasswordSendOtpBody,
+  ForgotPasswordResetBody,
 } from './schemas.js';
 
 export const authRoutes: FastifyPluginAsync = async (fastify) => {
@@ -191,6 +197,43 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     });
     return reply.send({ data: { message: 'Logged out successfully' } });
   });
+
+  // POST /api/v1/auth/change-password (Authenticated: admin, agent, user)
+  fastify.post<{ Body: ChangePasswordBody }>(
+    '/api/v1/auth/change-password',
+    {
+      preHandler: [fastify.authenticate],
+      schema: { body: ChangePasswordBodySchema },
+    },
+    async (request, reply) => {
+      await AuthService.changePassword(
+        request.user.id,
+        request.body.currentPassword,
+        request.body.newPassword
+      );
+      return reply.send({ data: { message: 'Password updated successfully.' } });
+    }
+  );
+
+  // POST /api/v1/auth/forgot-password/send-otp (Agent / User mobile OTP)
+  fastify.post<{ Body: ForgotPasswordSendOtpBody }>(
+    '/api/v1/auth/forgot-password/send-otp',
+    { schema: { body: ForgotPasswordSendOtpBodySchema } },
+    async (request, reply) => {
+      const result = await AuthService.sendPasswordResetOtp(request.body.phone);
+      return reply.send({ data: result });
+    }
+  );
+
+  // POST /api/v1/auth/forgot-password/reset (Agent / User mobile OTP reset)
+  fastify.post<{ Body: ForgotPasswordResetBody }>(
+    '/api/v1/auth/forgot-password/reset',
+    { schema: { body: ForgotPasswordResetBodySchema } },
+    async (request, reply) => {
+      await AuthService.resetPasswordWithOtp(request.body);
+      return reply.send({ data: { message: 'Password reset successfully. Please sign in.' } });
+    }
+  );
 
   // GET /api/v1/auth/me
   fastify.get(

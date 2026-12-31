@@ -245,6 +245,151 @@ export class AuthService {
     return { user, profile };
   }
 
+  static async changePassword(
+    userId: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    const user = await User.findById(userId);
+    if (!user) {
+      const err: any = new Error('User not found.');
+      err.statusCode = 404;
+      err.code = 'NOT_FOUND';
+      throw err;
+    }
+
+    if (user.passwordHash) {
+      const isValid = await verifyPassword(user.passwordHash, currentPassword);
+      if (!isValid) {
+        const err: any = new Error('Current password is incorrect.');
+        err.statusCode = 400;
+        err.code = 'INVALID_CURRENT_PASSWORD';
+        throw err;
+      }
+    }
+
+    user.passwordHash = await hashPassword(newPassword);
+    await user.save();
+  }
+
+  static async sendPasswordResetOtp(rawPhone: string): Promise<{
+    phone: string;
+    devOtp?: string;
+  }> {
+    const phone = normalizeWhatsAppPhone(rawPhone);
+    if (phone.length < 10 || phone.length > 15) {
+      const err: any = new Error('Please enter a valid 10-digit mobile number.');
+      err.statusCode = 400;
+      err.code = 'INVALID_PHONE';
+      throw err;
+    }
+
+    const existingUser = await this.findUserByPhone(phone);
+    if (!existingUser) {
+      const err: any = new Error('No account found with this mobile number.');
+      err.statusCode = 404;
+      err.code = 'ACCOUNT_NOT_FOUND';
+      throw err;
+    }
+    if (existingUser.isBlocked) {
+      const err: any = new Error('Your account has been deactivated. Please contact support.');
+      err.statusCode = 403;
+      err.code = 'ACCOUNT_BLOCKED';
+      throw err;
+    }
+    if (existingUser.role === 'admin') {
+      const err: any = new Error(
+        'Admin accounts cannot reset password via OTP. Please sign in and change it from Admin Security Settings.'
+      );
+      err.statusCode = 403;
+      err.code = 'ADMIN_OTP_DISABLED';
+      throw err;
+    }
+
+    const recent = await OtpCode.findOne({ phone }).sort({ createdAt: -1 });
+    if (recent && Date.now() - recent.createdAt.getTime() < 60_000) {
+      const waitSec = Math.ceil((60_000 - (Date.now() - recent.createdAt.getTime())) / 1000);
+      const err: any = new Error(`Please wait ${waitSec}s before requesting a new OTP.`);
+      err.statusCode = 429;
+      err.code = 'OTP_COOLDOWN';
+      throw err;
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpHash = crypto.createHash('sha256').update(`${phone}:${otp}`).digest('hex');
+
+    await OtpCode.deleteMany({ phone });
+    await OtpCode.create({
+      phone,
+      otpHash,
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    });
+
+    const { sentViaApi } = await sendWhatsAppOtpTemplate(phone, otp);
+
+    return {
+      phone,
+      ...(sentViaApi ? {} : { devOtp: otp }),
+    };
+  }
+
+  static async resetPasswordWithOtp(params: {
+    phone: string;
+    otp: string;
+    newPassword: string;
+  }): Promise<void> {
+    const phone = normalizeWhatsAppPhone(params.phone);
+    const otpRecord = await OtpCode.findOne({ phone }).sort({ createdAt: -1 });
+
+    if (!otpRecord || otpRecord.expiresAt.getTime() < Date.now()) {
+      const err: any = new Error('OTP expired or not found. Please request a new OTP.');
+      err.statusCode = 400;
+      err.code = 'OTP_EXPIRED';
+      throw err;
+    }
+
+    if (otpRecord.attempts >= 5) {
+      await OtpCode.deleteMany({ phone });
+      const err: any = new Error('Too many incorrect attempts. Please request a new OTP.');
+      err.statusCode = 429;
+      err.code = 'OTP_MAX_ATTEMPTS';
+      throw err;
+    }
+
+    const candidateHash = crypto
+      .createHash('sha256')
+      .update(`${phone}:${params.otp.trim()}`)
+      .digest('hex');
+
+    if (candidateHash !== otpRecord.otpHash) {
+      otpRecord.attempts += 1;
+      await otpRecord.save();
+      const err: any = new Error('Invalid OTP code. Please try again.');
+      err.statusCode = 400;
+      err.code = 'INVALID_OTP';
+      throw err;
+    }
+
+    const user = await this.findUserByPhone(phone);
+    if (!user) {
+      const err: any = new Error('No account found with this mobile number.');
+      err.statusCode = 404;
+      err.code = 'ACCOUNT_NOT_FOUND';
+      throw err;
+    }
+    if (user.role === 'admin') {
+      const err: any = new Error('Admin password cannot be reset via OTP.');
+      err.statusCode = 403;
+      err.code = 'ADMIN_OTP_DISABLED';
+      throw err;
+    }
+
+    await OtpCode.deleteMany({ phone });
+    user.passwordHash = await hashPassword(params.newPassword);
+    await user.save();
+  }
+
   static async getMe(userId: string): Promise<{ user: IUser; profile?: IAgentProfile | null }> {
     const user = await User.findById(userId);
     if (!user) {
