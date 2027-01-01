@@ -1,5 +1,6 @@
 import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
+import { extractConsentMeta } from '../../utils/consent.js';
 import { AgentProfile } from '../../models/AgentProfile.js';
 import { escapeRegex } from '../../utils/regex.js';
 import { generatePropertySlug } from '../../utils/slug.js';
@@ -508,6 +509,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         videoUrl: body.videoUrl,
         floorPlanUrl: body.floorPlanUrl,
         documents: body.documents || [],
+        consentMeta: extractConsentMeta(request),
         visibility: body.visibility || 'public',
         status: initialStatus,
         approvedAt: initialStatus === 'approved' ? new Date() : undefined,

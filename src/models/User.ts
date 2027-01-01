@@ -11,6 +11,12 @@ export interface IUser extends Document {
   isEmailVerified: boolean;
   isBlocked: boolean;
   avatar?: string;
+  consentMeta?: {
+    acceptedAt?: Date;
+    ip?: string;
+    userAgent?: string;
+    policyVersion?: string;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +31,12 @@ const UserSchema = new Schema<IUser>(
     isEmailVerified: { type: Boolean, default: false },
     isBlocked: { type: Boolean, default: false },
     avatar: { type: String },
+    consentMeta: {
+      acceptedAt: { type: Date },
+      ip: { type: String },
+      userAgent: { type: String },
+      policyVersion: { type: String },
+    },
   },
   {
     timestamps: true,

@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { FastifyPluginAsync } from 'fastify';
 import { Property, IProperty } from '../../models/Property.js';
+import { extractConsentMeta } from '../../utils/consent.js';
 import { AuditLog } from '../../models/AuditLog.js';
 import { generatePropertySlug } from '../../utils/slug.js';
 import {
@@ -64,6 +65,7 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         videoUrl: body.videoUrl,
         floorPlanUrl: body.floorPlanUrl,
         documents: body.documents || [],
+        consentMeta: extractConsentMeta(request),
         visibility: body.visibility || 'public',
         status: initialStatus,
         approvedAt: initialStatus === 'approved' ? new Date() : undefined,

@@ -1,5 +1,6 @@
 import { FastifyPluginAsync } from 'fastify';
 import { AuthService } from './service.js';
+import { extractConsentMeta } from '../../utils/consent.js';
 import { User } from '../../models/User.js';
 import { AgentProfile } from '../../models/AgentProfile.js';
 import {
@@ -36,7 +37,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     '/api/v1/auth/register',
     { schema: { body: RegisterBodySchema } },
     async (request, reply) => {
-      const { user } = await AuthService.registerUser(request.body);
+      const { user } = await AuthService.registerUser(request.body, extractConsentMeta(request));
 
       const token = fastify.jwt.sign(
         { id: user._id.toString(), email: user.email || '', role: user.role },
@@ -66,7 +67,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     '/api/v1/auth/register-agent',
     { schema: { body: RegisterAgentBodySchema } },
     async (request, reply) => {
-      const { user, profile } = await AuthService.registerAgent(request.body);
+      const { user, profile } = await AuthService.registerAgent(request.body, extractConsentMeta(request));
 
       const token = fastify.jwt.sign(
         { id: user._id.toString(), email: user.email || '', role: user.role },

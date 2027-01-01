@@ -83,6 +83,12 @@ export interface IProperty extends Document {
   approvedAt?: Date;
   isFeatured: boolean;
   views: number;
+  consentMeta?: {
+    acceptedAt?: Date;
+    ip?: string;
+    userAgent?: string;
+    policyVersion?: string;
+  };
   createdAt: Date;
   updatedAt: Date;
   expiresAt?: Date;
@@ -149,6 +155,12 @@ const PropertySchema = new Schema<IProperty>(
         url: { type: String, required: true },
       },
     ],
+    consentMeta: {
+      acceptedAt: { type: Date },
+      ip: { type: String },
+      userAgent: { type: String },
+      policyVersion: { type: String },
+    },
     status: {
       type: String,
       enum: ['draft', 'pending', 'approved', 'rejected', 'sold', 'rented', 'expired', 'paused'],

@@ -6,9 +6,10 @@ import { hashPassword, verifyPassword } from '../../utils/password.js';
 import { normalizeWhatsAppPhone, sendWhatsAppOtpTemplate } from '../../utils/whatsapp.js';
 import { escapeRegex } from '../../utils/regex.js';
 import { RegisterBody, RegisterAgentBody, LoginBody } from './schemas.js';
+import type { ConsentMeta } from '../../utils/consent.js';
 
 export class AuthService {
-  static async registerUser(body: RegisterBody): Promise<{ user: IUser }> {
+  static async registerUser(body: RegisterBody, consentMeta?: ConsentMeta): Promise<{ user: IUser }> {
     const existing = await User.findOne({ email: body.email.toLowerCase() });
     if (existing) {
       const error: any = new Error('An account with this email address already exists');
@@ -26,12 +27,16 @@ export class AuthService {
       role: 'user',
       isEmailVerified: false,
       isBlocked: false,
+      ...(consentMeta ? { consentMeta } : {}),
     });
 
     return { user };
   }
 
-  static async registerAgent(body: RegisterAgentBody): Promise<{ user: IUser; profile: IAgentProfile }> {
+  static async registerAgent(
+    body: RegisterAgentBody,
+    consentMeta?: ConsentMeta
+  ): Promise<{ user: IUser; profile: IAgentProfile }> {
     const existing = await User.findOne({ email: body.email.toLowerCase() });
     if (existing) {
       const error: any = new Error('An account with this email address already exists');
@@ -49,6 +54,7 @@ export class AuthService {
       role: 'agent',
       isEmailVerified: false,
       isBlocked: false,
+      ...(consentMeta ? { consentMeta } : {}),
     });
 
     const profile = await AgentProfile.create({
