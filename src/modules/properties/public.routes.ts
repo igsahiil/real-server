@@ -1,6 +1,14 @@
 import { FastifyPluginAsync } from 'fastify';
 import { Property } from '../../models/Property.js';
 import { extractConsentMeta } from '../../utils/consent.js';
+
+function stripContactIfHidden<T extends Record<string, any>>(prop: T): T {
+  if (!prop || !prop.hideContact) return prop;
+  const copy: Record<string, any> = { ...prop };
+  delete copy.agentId;
+  delete copy.guestContact;
+  return copy as T;
+}
 import { AgentProfile } from '../../models/AgentProfile.js';
 import { escapeRegex } from '../../utils/regex.js';
 import { generatePropertySlug } from '../../utils/slug.js';
@@ -138,7 +146,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       ]);
 
       return reply.send({
-        data: properties,
+        data: properties.map((p) => stripContactIfHidden(p as Record<string, any>)),
         meta: {
           total,
           page,
@@ -256,7 +264,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    return reply.send({ data: featured });
+    return reply.send({ data: featured.map((p) => stripContactIfHidden(p as Record<string, any>)) });
   });
 
   // GET /api/v1/properties/private/:token (Direct token access for off-market / private listings)
@@ -317,8 +325,8 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
 
       return reply.send({
         data: {
-          property,
-          agentProfile: agentProfile
+          property: stripContactIfHidden(property as Record<string, any>),
+          agentProfile: !property.hideContact && agentProfile
             ? {
                 agencyName: agentProfile.agencyName,
                 licenseNo: agentProfile.licenseNo,
@@ -326,7 +334,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
                 verificationStatus: agentProfile.verificationStatus,
               }
             : undefined,
-          related,
+          related: related.map((r) => stripContactIfHidden(r as Record<string, any>)),
           isPrivateView: true,
         },
       });
@@ -411,8 +419,8 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
 
       return reply.send({
         data: {
-          property,
-          agentProfile: agentProfile
+          property: stripContactIfHidden(property as Record<string, any>),
+          agentProfile: !property.hideContact && agentProfile
             ? {
                 agencyName: agentProfile.agencyName,
                 licenseNo: agentProfile.licenseNo,
@@ -420,7 +428,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
                 verificationStatus: agentProfile.verificationStatus,
               }
             : undefined,
-          related,
+          related: related.map((r) => stripContactIfHidden(r as Record<string, any>)),
           isPrivateView: property.visibility === 'private',
         },
       });
@@ -511,6 +519,7 @@ export const publicPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         documents: body.documents || [],
         consentMeta: extractConsentMeta(request),
         visibility: body.visibility || 'public',
+        hideContact: Boolean(body.hideContact),
         status: initialStatus,
         approvedAt: initialStatus === 'approved' ? new Date() : undefined,
         approvedBy: initialStatus === 'approved' ? authUser?.id : undefined,

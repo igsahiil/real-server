@@ -75,6 +75,7 @@ export interface IProperty extends Document {
   documents?: IPropertyDocument[];
   status: PropertyStatus;
   visibility: PropertyVisibility;
+  hideContact?: boolean;
   shareToken?: string;
   shareTokenExpiresAt?: Date;
   isShareTokenActive: boolean;
@@ -172,6 +173,10 @@ const PropertySchema = new Schema<IProperty>(
       enum: ['public', 'private'],
       default: 'public',
       index: true,
+    },
+    hideContact: {
+      type: Boolean,
+      default: false,
     },
     shareToken: {
       type: String,

@@ -67,6 +67,7 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
         documents: body.documents || [],
         consentMeta: extractConsentMeta(request),
         visibility: body.visibility || 'public',
+        hideContact: Boolean(body.hideContact),
         status: initialStatus,
         approvedAt: initialStatus === 'approved' ? new Date() : undefined,
         approvedBy: initialStatus === 'approved' ? request.user.id : undefined,
@@ -201,6 +202,10 @@ export const agentPropertyRoutes: FastifyPluginAsync = async (fastify) => {
             ? updates.location.boundary
             : property.location.boundary,
         };
+      }
+
+      if (updates.hideContact !== undefined) {
+        property.hideContact = Boolean(updates.hideContact);
       }
 
       await property.save();
