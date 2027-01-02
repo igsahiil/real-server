@@ -11,6 +11,10 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET || 'dev_jwt_secret_change_in_production_12345',
   cookieSecret: process.env.COOKIE_SECRET || 'dev_cookie_secret_change_in_production_12345',
   clientUrl: process.env.CLIENT_URL || 'http://localhost:3000',
+  googleClientIds: (process.env.GOOGLE_CLIENT_IDS || process.env.GOOGLE_CLIENT_ID || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   uploadDir: process.env.UPLOAD_DIR || 'uploads',
   dataGovApiKey: process.env.DATA_GOV_API_KEY || '',
   dataGovPincodeResourceId:

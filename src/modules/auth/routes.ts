@@ -7,6 +7,7 @@ import {
   RegisterBodySchema,
   RegisterAgentBodySchema,
   LoginBodySchema,
+  GoogleLoginBodySchema,
   WhatsAppSendOtpBodySchema,
   WhatsAppVerifyOtpBodySchema,
   ChangePasswordBodySchema,
@@ -15,6 +16,7 @@ import {
   RegisterBody,
   RegisterAgentBody,
   LoginBody,
+  GoogleLoginBody,
   WhatsAppSendOtpBody,
   WhatsAppVerifyOtpBody,
   ChangePasswordBody,
@@ -122,6 +124,50 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
             phone: user.phone,
             role: user.role,
             isEmailVerified: user.isEmailVerified,
+          },
+          agentProfile: profile
+            ? {
+                id: profile._id,
+                agencyName: profile.agencyName,
+                licenseNo: profile.licenseNo,
+                verificationStatus: profile.verificationStatus,
+                rejectionReason: profile.rejectionReason,
+                jantriEnabled: Boolean(profile.jantriEnabled),
+              }
+            : undefined,
+          token,
+        },
+      });
+    }
+  );
+
+  // POST /api/v1/auth/google
+  fastify.post<{ Body: GoogleLoginBody }>(
+    '/api/v1/auth/google',
+    { schema: { body: GoogleLoginBodySchema } },
+    async (request, reply) => {
+      const { user, profile } = await AuthService.loginWithGoogle(
+        request.body.idToken,
+        extractConsentMeta(request)
+      );
+
+      const token = fastify.jwt.sign(
+        { id: user._id.toString(), email: user.email || '', role: user.role },
+        { expiresIn: '7d' }
+      );
+
+      reply.setCookie('token', token, cookieOptions);
+
+      return reply.send({
+        data: {
+          user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone,
+            role: user.role,
+            isEmailVerified: user.isEmailVerified,
+            avatar: user.avatar,
           },
           agentProfile: profile
             ? {

@@ -5,6 +5,7 @@ import { OtpCode } from '../../models/OtpCode.js';
 import { hashPassword, verifyPassword } from '../../utils/password.js';
 import { normalizeWhatsAppPhone, sendWhatsAppOtpTemplate } from '../../utils/whatsapp.js';
 import { escapeRegex } from '../../utils/regex.js';
+import { config } from '../../config/env.js';
 import { RegisterBody, RegisterAgentBody, LoginBody } from './schemas.js';
 import type { ConsentMeta } from '../../utils/consent.js';
 
@@ -394,6 +395,106 @@ export class AuthService {
     await OtpCode.deleteMany({ phone });
     user.passwordHash = await hashPassword(params.newPassword);
     await user.save();
+  }
+
+  static async loginWithGoogle(
+    idToken: string,
+    consentMeta?: ConsentMeta
+  ): Promise<{ user: IUser; profile?: IAgentProfile | null }> {
+    if (!config.googleClientIds.length) {
+      const err: any = new Error('Google Sign-In is not configured on the server.');
+      err.statusCode = 500;
+      err.code = 'GOOGLE_AUTH_NOT_CONFIGURED';
+      throw err;
+    }
+
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+    );
+    if (!res.ok) {
+      const err: any = new Error('Invalid or expired Google sign-in token.');
+      err.statusCode = 401;
+      err.code = 'INVALID_GOOGLE_TOKEN';
+      throw err;
+    }
+
+    const payload = (await res.json()) as {
+      aud?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: string | boolean;
+      name?: string;
+      picture?: string;
+      exp?: string;
+    };
+
+    if (!payload.aud || !config.googleClientIds.includes(payload.aud)) {
+      const err: any = new Error('Google token audience does not match this application.');
+      err.statusCode = 401;
+      err.code = 'INVALID_GOOGLE_AUDIENCE';
+      throw err;
+    }
+
+    const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
+    if (!payload.sub || !payload.email || !emailVerified) {
+      const err: any = new Error('Google account email could not be verified.');
+      err.statusCode = 401;
+      err.code = 'GOOGLE_EMAIL_UNVERIFIED';
+      throw err;
+    }
+
+    const email = payload.email.toLowerCase();
+    let user = await User.findOne({
+      $or: [{ googleId: payload.sub }, { email }],
+    });
+
+    if (user) {
+      if (user.isBlocked) {
+        const err: any = new Error('Your account has been deactivated. Please contact support.');
+        err.statusCode = 403;
+        err.code = 'ACCOUNT_BLOCKED';
+        throw err;
+      }
+      if (user.role === 'admin') {
+        const err: any = new Error('Admin accounts must sign in using email and password.');
+        err.statusCode = 403;
+        err.code = 'ADMIN_SOCIAL_DISABLED';
+        throw err;
+      }
+      let dirty = false;
+      if (!user.googleId) {
+        user.googleId = payload.sub;
+        dirty = true;
+      }
+      if (!user.isEmailVerified) {
+        user.isEmailVerified = true;
+        dirty = true;
+      }
+      if (!user.avatar && payload.picture) {
+        user.avatar = payload.picture;
+        dirty = true;
+      }
+      if (dirty) await user.save();
+    } else {
+      user = await User.create({
+        name: (payload.name || email.split('@')[0] || 'User').trim(),
+        email,
+        role: 'user',
+        authProvider: 'google',
+        googleId: payload.sub,
+        isEmailVerified: true,
+        isBlocked: false,
+        avatar: payload.picture,
+        ...(consentMeta ? { consentMeta } : {}),
+      });
+    }
+
+    let profile: IAgentProfile | null = null;
+    if (user.role === 'agent') {
+      profile = await AgentProfile.findOne({ userId: user._id });
+    }
+
+    return { user, profile };
   }
 
   static async getMe(userId: string): Promise<{ user: IUser; profile?: IAgentProfile | null }> {

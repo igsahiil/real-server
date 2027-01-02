@@ -27,6 +27,11 @@ export const LoginBodySchema = Type.Object({
 });
 export type LoginBody = Static<typeof LoginBodySchema>;
 
+export const GoogleLoginBodySchema = Type.Object({
+  idToken: Type.String({ minLength: 20 }),
+});
+export type GoogleLoginBody = Static<typeof GoogleLoginBodySchema>;
+
 export const WhatsAppSendOtpBodySchema = Type.Object({
   phone: Type.String({ minLength: 10, maxLength: 20 }),
 });

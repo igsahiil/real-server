@@ -10,6 +10,8 @@ export interface IUser extends Document {
   role: UserRole;
   isEmailVerified: boolean;
   isBlocked: boolean;
+  authProvider?: 'local' | 'google' | 'whatsapp';
+  googleId?: string;
   avatar?: string;
   consentMeta?: {
     acceptedAt?: Date;
@@ -30,6 +32,8 @@ const UserSchema = new Schema<IUser>(
     role: { type: String, enum: ['admin', 'agent', 'user'], default: 'user', index: true },
     isEmailVerified: { type: Boolean, default: false },
     isBlocked: { type: Boolean, default: false },
+    authProvider: { type: String, enum: ['local', 'google', 'whatsapp'], default: 'local' },
+    googleId: { type: String, unique: true, sparse: true, index: true },
     avatar: { type: String },
     consentMeta: {
       acceptedAt: { type: Date },
